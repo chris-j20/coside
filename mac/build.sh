@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+port="${COSIDE_PORT:-4317}"
+if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
+  printf 'COSIDE_PORT must be an integer from 1 to 65535.\n' >&2
+  exit 1
+fi
+
 app="build/Coside.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources/"{dist,server,src/lib}
@@ -25,5 +31,6 @@ cat > "$contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 plutil -insert CosideNodePath -string "$(command -v node)" "$contents/Info.plist"
+plutil -insert CosidePort -integer "$port" "$contents/Info.plist"
 codesign --force --sign - "$app"
 printf 'Built %s/%s\n' "$PWD" "$app"

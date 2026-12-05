@@ -4,7 +4,8 @@ import WebKit
 
 @MainActor
 final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
-    private let address = URL(string: "http://127.0.0.1:4317/")!
+    private let port = Bundle.main.object(forInfoDictionaryKey: "CosidePort") as? Int ?? 4317
+    private var address: URL { URL(string: "http://127.0.0.1:\(port)/")! }
     private var window: NSWindow!
     private var webView: WKWebView!
     private var server: Process?
@@ -71,7 +72,7 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
                 localServer.executableURL = URL(fileURLWithPath: node)
                 localServer.arguments = [resources.appendingPathComponent("server/index.mjs").path]
                 localServer.environment = ProcessInfo.processInfo.environment
-                localServer.environment?["COSIDE_PORT"] = "4317"
+                localServer.environment?["COSIDE_PORT"] = String(port)
                 let log = serverLog()
                 localServer.standardOutput = log ?? FileHandle.nullDevice
                 localServer.standardError = log ?? FileHandle.nullDevice
@@ -121,7 +122,7 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
         <style>html{color-scheme:light dark}body{font:14px -apple-system;margin:24px}h1{font-size:20px}</style>
         <h1>Coside couldn’t start</h1>
-        <p>Check that Node is installed and that port 4317 is available. Choose View → Reload to try again.</p>
+        <p>Check that Node is installed and that port \(port) is available. Choose View → Reload to try again.</p>
         """, baseURL: nil)
     }
 
