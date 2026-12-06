@@ -457,14 +457,70 @@ function Sources({ sources, load }) {
   )
 }
 
-function AppearanceSettings({ tint, onTintChange, badgePermission, onAllowBadge }) {
+const colorSchemes = [["system", "System"], ["light", "Light"], ["dark", "Dark"]]
+const appearanceKey = "coside:appearance"
+
+function useAppearance() {
+  const [appearance, setAppearance] = useState(() => {
+    try {
+      const saved = localStorage.getItem(appearanceKey)
+      if (colorSchemes.some(([value]) => value === saved)) return saved
+    } catch {}
+    return "system"
+  })
+
+  useLayoutEffect(() => {
+    const systemDark = window.matchMedia("(prefers-color-scheme: dark)")
+    const themeColor = document.querySelector('meta[name="theme-color"]')
+    function applyAppearance() {
+      const dark = appearance === "dark" || (appearance === "system" && systemDark.matches)
+      document.documentElement.classList.toggle("dark", dark)
+      themeColor?.setAttribute("content", dark ? "#202020" : "#fafafa")
+    }
+    applyAppearance()
+    if (appearance !== "system") return
+    systemDark.addEventListener("change", applyAppearance)
+    return () => systemDark.removeEventListener("change", applyAppearance)
+  }, [appearance])
+
+  function changeAppearance(value) {
+    setAppearance(value)
+    try { localStorage.setItem(appearanceKey, value) } catch {}
+  }
+  return [appearance, changeAppearance]
+}
+
+function AppearanceSettings({ appearance, onAppearanceChange, tint, onTintChange, badgePermission, onAllowBadge }) {
+  const [schemeMenuOpen, setSchemeMenuOpen] = useState(false)
   const customTint = !tintPresets.some(([, color]) => color === tint)
-  return <Popover>
+  const [, selectedScheme] = colorSchemes.find(([value]) => value === appearance)
+  return <Popover onOpenChange={(open) => { if (!open) setSchemeMenuOpen(false) }}>
     <PopoverTrigger asChild>
       <Button variant="ghost" size="icon-sm" aria-label="Settings" title="Settings"><Cog size={15} /></Button>
     </PopoverTrigger>
-    <PopoverContent align="end" className="appearance-popover" aria-label="Settings">
+    <PopoverContent align="end" className="appearance-popover" aria-label="Settings"
+      onEscapeKeyDown={(event) => {
+        if (!schemeMenuOpen) return
+        event.preventDefault()
+        setSchemeMenuOpen(false)
+      }}>
       <h2>Appearance</h2>
+      <div className="appearance-scheme">
+        <span>Color scheme</span>
+        <DropdownMenu modal={false} open={schemeMenuOpen} onOpenChange={setSchemeMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="outline" size="sm" className="justify-between text-foreground"
+              aria-label={`Color scheme, ${selectedScheme}`}>
+              {selectedScheme} <ChevronDown aria-hidden className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+            <DropdownMenuRadioGroup value={appearance} onValueChange={onAppearanceChange}>
+              {colorSchemes.map(([value, label]) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       <fieldset>
         <legend>Primary tint</legend>
         <div className="tint-controls">
@@ -503,6 +559,7 @@ function App() {
   const [seenUnread, setSeenUnread] = useState(() => new Set())
   const [visible, setVisible] = useState(pageSize)
   const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [appearance, changeAppearance] = useAppearance()
   const [tint, setTint] = useState(readTint)
   useLayoutEffect(() => applyTint(tint), [tint])
   const unreadCount = feed?.chats.filter((chat) => chat.unread).length
@@ -604,7 +661,8 @@ function App() {
             aria-label="Refresh chat list" disabled={updating} onClick={() => load(true)}>
             <RefreshCw className={updating ? "spin" : ""} size={15} />
           </Button>
-          <AppearanceSettings tint={tint} onTintChange={changeTint} badgePermission={badgePermission} onAllowBadge={allowBadge} />
+          <AppearanceSettings appearance={appearance} onAppearanceChange={changeAppearance}
+            tint={tint} onTintChange={changeTint} badgePermission={badgePermission} onAllowBadge={allowBadge} />
         </div>
       </header>
 
