@@ -4,6 +4,22 @@ Coside is a local Mac and web sidebar for finding and resuming AI chats. It brin
 
 In a wider window, read local transcripts side by side in Columns or use Calendar to see when work happened by project, tool, or model. Coside reads data already on your Mac and runs without a separate account or API key.
 
+## Screenshots
+
+All screenshots use fictional data.
+
+| Desktop columns | Mobile chat list |
+| --- | --- |
+| <a href="docs/screenshots/coside-columns.png"><img src="docs/screenshots/coside-columns.png" width="700" alt="Three Coside chat columns with active and recent conversations"></a> | <a href="docs/screenshots/coside-mobile-list.png"><img src="docs/screenshots/coside-mobile-list.png" width="200" alt="Coside mobile chat list with active chats, previews, and filters"></a> |
+
+| Week calendar | Quarter calendar |
+| --- | --- |
+| <a href="docs/screenshots/coside-calendar-week.png"><img src="docs/screenshots/coside-calendar-week.png" width="430" alt="Coside week calendar with chat activity blocks grouped by project"></a> | <a href="docs/screenshots/coside-calendar-quarter.png"><img src="docs/screenshots/coside-calendar-quarter.png" width="430" alt="Coside quarter calendar with weekly activity totals and project breakdowns"></a> |
+
+**Usage preview**
+
+<a href="docs/screenshots/coside-usage.png"><img src="docs/screenshots/coside-usage.png" width="880" alt="Coside usage chart showing remaining Codex and Claude allowances over time"></a>
+
 ## Build the Mac app
 
 You’ll need macOS 13 or later, Node.js 24, and Apple’s Command Line Tools. If you’re missing the tools, run `xcode-select --install` and finish the installer. [Download Node.js](https://nodejs.org/en/download) · [Install Apple’s Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
