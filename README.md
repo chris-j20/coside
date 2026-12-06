@@ -1,6 +1,8 @@
 # Coside
 
-Coside is a local-only sidebar for jumping back into chats. It combines Codex, Claude Code, and saved Claude Chat and Cowork links, with title search, project and source selection, and Active, Starred, Flagged, and Unread filters. The source filter sits under More filters → Source. Each row opens its source application or web session. Stars, flags, and flag notes are shared by the web and Mac app and keep the usual chat order. Unflagging a chat hides its note until it’s flagged again. Newly read chats stay visible until you leave the Unread view.
+Coside is a local Mac and web sidebar for finding and resuming AI chats. It brings live Codex and Claude Code activity together with saved Claude Chat and Cowork sessions. Search across projects and sources, star or flag important chats, and reopen them where you left off.
+
+In a wider window, read local transcripts side by side in Columns or use Calendar to see when work happened by project, tool, or model. Coside reads data already on your Mac and runs without a separate account or API key.
 
 ## Build the Mac app
 
@@ -30,6 +32,16 @@ For Claude links from browser history, give **Coside.app** Full Disk Access in *
 With Node.js 24 installed, run `npm ci`, `npm run build`, and `npm start`. Open [Coside on localhost](http://127.0.0.1:4317/). If Coside.app already has a server on that port, you can open it directly.
 
 For development, `npm run dev` loads local chats through the Vite server. `npm test` runs the feed checks.
+
+Experimental Dot support is off by default. To test the Dot cache reader, start the server with `COSIDE_ENABLE_DOT=1`.
+
+## Wide views
+
+Widen the window to 760 pixels or more to switch between **List**, **Columns**, and **Calendar**. The views share search, project, source, and status filters.
+
+Columns shows active and recent chats side by side. Click the title of a Codex or Claude Code column to read its local transcript. The arrow opens the source app. Claude Chat and Cowork columns use the metadata and previews available to Coside.
+
+Calendar has hourly Day, 3 days, and Week grids, plus Month, Quarter, and Year summaries. Group the activity by Project, Tool, or Model and select a legend entry to filter. Click a work block to open its local transcript or source app. Local turn logs provide work intervals and prompt markers. Cloud chats appear at their latest known activity time.
 
 ## Chat sources
 
