@@ -15,6 +15,7 @@ swiftc -parse-as-library -module-cache-path "${TMPDIR:-/tmp}/coside-swift-module
 /usr/bin/rsync -a --delete dist/ "$contents/Resources/dist/"
 /usr/bin/rsync -a --delete server/ "$contents/Resources/server/"
 cp src/lib/claude-import.mjs "$contents/Resources/src/lib/"
+cp mac/Coside.icns "$contents/Resources/"
 cat > "$contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +23,7 @@ cat > "$contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>Coside</string>
   <key>CFBundleIdentifier</key><string>local.coside.sidebar</string>
   <key>CFBundleName</key><string>Coside</string>
+  <key>CFBundleIconFile</key><string>Coside.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -33,4 +35,6 @@ PLIST
 plutil -insert CosideNodePath -string "$(command -v node)" "$contents/Info.plist"
 plutil -insert CosidePort -integer "$port" "$contents/Info.plist"
 codesign --force --sign - "$app"
+# Update the bundle timestamp so Launch Services can detect the rebuild.
+touch "$app"
 printf 'Built %s/%s\n' "$PWD" "$app"

@@ -14,7 +14,10 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.applicationIconImage = makeIcon()
+        if let iconURL = Bundle.main.url(forResource: "Coside", withExtension: "icns"),
+           let icon = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = icon
+        }
         makeMenu()
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 322, height: 780),
@@ -23,6 +26,11 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
             defer: false
         )
         window.title = "Coside"
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(white: (dark ? 32 : 250) / 255, alpha: 1)
+        }
         window.contentMinSize = NSSize(width: 258, height: 380)
         window.isReleasedWhenClosed = false
         if let screen = NSScreen.main?.visibleFrame {
@@ -35,7 +43,12 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         webView = WKWebView()
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        window.contentView = webView
+        // AppKit popovers use window coordinates, so keep the content view unflipped.
+        let content = NSView()
+        window.contentView = content
+        webView.frame = content.bounds
+        webView.autoresizingMask = [.width, .height]
+        content.addSubview(webView)
         window.makeKeyAndOrderFront(nil)
         if #available(macOS 14.0, *) {
             NSApp.activate()
@@ -126,6 +139,14 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         """, baseURL: nil)
     }
 
+    private func isBrowserChatLink(_ target: URL) -> Bool {
+        guard target.scheme == "https" else { return false }
+        if target.host == "claude.ai" { return true }
+        return target.host == "chatgpt.com" &&
+            target.path.range(of: #"^/dots/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}~[a-f0-9]{32}$"#,
+                              options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let target = action.request.url else { decisionHandler(.cancel); return }
@@ -137,8 +158,7 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         if action.navigationType == .linkActivated {
             let desktop = (target.scheme == "codex" && target.host == "threads") ||
                 (target.scheme == "claude" && ["claude.ai", "resume"].contains(target.host ?? ""))
-            let web = target.scheme == "https" && target.host == "claude.ai"
-            if desktop || web { NSWorkspace.shared.open(target) }
+            if desktop || isBrowserChatLink(target) { NSWorkspace.shared.open(target) }
         }
         decisionHandler(.cancel)
     }
@@ -146,7 +166,7 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if action.navigationType == .linkActivated, let url = action.request.url,
-           url.scheme == "https", url.host == "claude.ai" {
+           isBrowserChatLink(url) {
             NSWorkspace.shared.open(url)
         }
         return nil
@@ -199,29 +219,6 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         windows.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.windowsMenu = windows
         NSApp.mainMenu = menu
-    }
-
-    private func makeIcon() -> NSImage {
-        NSImage(size: NSSize(width: 128, height: 128), flipped: false) { _ in
-            NSColor(srgbRed: 0.40, green: 0.24, blue: 0.32, alpha: 1).setFill()
-            NSBezierPath(roundedRect: NSRect(x: 9, y: 9, width: 110, height: 110), xRadius: 24, yRadius: 24).fill()
-            NSColor(srgbRed: 1, green: 0.96, blue: 0.94, alpha: 1).setStroke()
-            for y in [51, 39] {
-                let layer = NSBezierPath()
-                layer.move(to: NSPoint(x: 38, y: y + 15))
-                layer.line(to: NSPoint(x: 64, y: y))
-                layer.line(to: NSPoint(x: 90, y: y + 15))
-                if y == 51 {
-                    layer.line(to: NSPoint(x: 64, y: y + 30))
-                    layer.close()
-                }
-                layer.lineWidth = 5
-                layer.lineJoinStyle = .round
-                layer.lineCapStyle = .round
-                layer.stroke()
-            }
-            return true
-        }
     }
 }
 

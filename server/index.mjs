@@ -13,9 +13,11 @@ const contentTypes = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".webmanifest": "application/manifest+json",
   ".png": "image/png",
   ".woff2": "font/woff2",
 }
+const installAssets = new Set(["/manifest.webmanifest", "/coside-192.png", "/coside-512.png"])
 if (!existsSync(join(dist, "index.html"))) {
   console.error("Build Coside first with npm run build.")
   process.exit(1)
@@ -26,7 +28,8 @@ const server = createServer((request, response) => {
   if (api(request, response, feed)) return
 
   const path = request.url?.split("?")[0]
-  const fileName = path === "/" ? "index.html" : /^\/assets\/[\w.-]+$/.test(path) ? path.slice(1) : ""
+  const installAsset = installAssets.has(path)
+  const fileName = path === "/" ? "index.html" : installAsset || /^\/assets\/[\w.-]+$/.test(path) ? path.slice(1) : ""
   const file = join(dist, fileName)
   if (request.method !== "GET" || !fileName || !existsSync(file) || !statSync(file).isFile()) {
     response.writeHead(404).end()
@@ -38,10 +41,10 @@ const server = createServer((request, response) => {
   const stylePolicy = nonce ? `'self' 'nonce-${nonce}'` : "'self'"
   response.writeHead(200, {
     "Content-Type": contentTypes[extname(file)] || "application/octet-stream",
-    "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src ${stylePolicy}; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+    "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src ${stylePolicy}; img-src 'self'; manifest-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Cache-Control": html ? "no-cache" : "public, max-age=31536000, immutable",
+    "Cache-Control": html || installAsset ? "no-cache" : "public, max-age=31536000, immutable",
   })
   if (html) {
     try {
