@@ -4,8 +4,17 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nume
 const relativeLabel = new Intl.RelativeTimeFormat("en-GB")
 const relativeUnits = [["year", 365], ["month", 30], ["week", 7], ["day", 1]]
 
-function midnight(now, offset = 0) {
+export function midnight(now, offset = 0) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime()
+}
+
+export function formatActivityAge(timestamp, now) {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return ""
+  const minutes = Math.floor(Math.max(0, now - timestamp) / 60_000)
+  if (minutes === 0) return "Just now"
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
 }
 
 export function groupChats(chats, now) {

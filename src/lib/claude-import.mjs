@@ -25,7 +25,7 @@ export function replyPreview(value) {
   if (typeof value !== "string") return ""
   return shortText(value.slice(0, 1200)
     .replace(/^ {0,3}#{1,6}\s+/gm, "")
-    .replace(/\[([^\]\n]+)\]\([^\n)]*\)/g, "$1")
+    .replace(/\[([^\]\n]+)\]\([^\n)]*(?:\)|$)/g, "$1")
     .replace(/\*\*|__|`/g, ""), 360)
 }
 

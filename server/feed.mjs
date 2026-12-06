@@ -3,7 +3,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { importClaude } from "../src/lib/claude-import.mjs"
-import { browserHistoryProblems, claudeBrowserChats, codexChats, createClaudeSources } from "./sources.mjs"
+import { browserHistoryProblems, claudeBrowserChats, codexCalendar, codexChats, codexTranscript, createClaudeSources, dotChats } from "./sources.mjs"
 
 export function createFeed({
   home = homedir(),
@@ -11,11 +11,13 @@ export function createFeed({
   claude = process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"),
   desktop = join(home, "Library/Application Support/Claude"),
   storage = process.env.COSIDE_DATA_DIR || join(home, "Library/Application Support/Coside"),
+  dotEnabled = process.env.COSIDE_ENABLE_DOT === "1",
 } = {}) {
   const importsFile = join(storage, "claude-chats.json")
   const preferencesFile = join(storage, "preferences.sqlite")
   const claudeSources = createClaudeSources(claude, desktop, home)
   let codexFeed = { detail: "Reading local history", chats: [] }
+  let dotFeed = { detail: "Reading local cache", chats: [] }
   let codeFeed = { detail: "Reading local history", chats: [] }
   let coworkLocal = []
   let browser = []
@@ -69,7 +71,7 @@ export function createFeed({
     const { starred, flagged, notes } = readPreferences()
     return {
       refreshedAt,
-      chats: merge([...codexFeed.chats, ...codeFeed.chats, ...cloud]).map(({ untitled, ...chat }) => {
+      chats: merge([...codexFeed.chats, ...dotFeed.chats, ...codeFeed.chats, ...cloud]).map(({ untitled, ...chat }) => {
         const key = `${chat.kind}:${chat.id}`
         return {
           ...chat,
@@ -80,6 +82,7 @@ export function createFeed({
       }),
       sources: [
         { name: "Codex", count: codexFeed.chats.length, detail: codexFeed.detail },
+        ...(dotEnabled ? [{ name: "Dot", count: dotFeed.chats.length, detail: dotFeed.detail }] : []),
         { name: "Claude Code", count: codeFeed.chats.length, detail: codeFeed.detail },
         { name: "Claude Chat", count: chatCount, detail: importError ? "Saved import couldn’t be read" : browserHistoryProblems()[0] ?? "Export or browser history" },
         { name: "Cowork", count: coworkCount, detail: coworkCount ? "Desktop list, browsers or saved links" : "Add a Claude Cowork link" },
@@ -117,7 +120,7 @@ export function createFeed({
     if (typeof kind !== "string" || typeof id !== "string") {
       throw new Error("Choose a chat to update.")
     }
-    const sources = [codexFeed.chats, codeFeed.chats, coworkLocal, browser, imports]
+    const sources = [codexFeed.chats, dotFeed.chats, codeFeed.chats, coworkLocal, browser, imports]
     if (!sources.some((rows) => rows.some((chat) => chat.kind === kind && chat.id === id))) {
       throw new Error("This chat is no longer in the feed.")
     }
@@ -164,6 +167,13 @@ export function createFeed({
       } catch {
         codexFeed = { ...codexFeed, detail: "Local history temporarily unavailable" }
       }
+      if (dotEnabled) {
+        try {
+          dotFeed = dotChats(codex)
+        } catch {
+          dotFeed = { ...dotFeed, detail: "Local cache temporarily unavailable" }
+        }
+      }
       try {
         codeFeed = claudeSources.code()
       } catch {
@@ -205,11 +215,29 @@ export function createFeed({
     return imported.length
   }
 
+  function transcript(kind, id, cursor, limit) {
+    if (kind === "codex" && codexFeed.chats.some((chat) => chat.id === id)) {
+      return codexTranscript(codex, id, cursor, limit)
+    }
+    if (kind === "code" && codeFeed.chats.some((chat) => chat.id === id)) {
+      return claudeSources.transcript(id, cursor, limit)
+    }
+    return null
+  }
+
+  async function calendar(start, end) {
+    const [codexBlocks, claudeBlocks] = await Promise.all([
+      codexCalendar(codex, codexFeed.chats, start, end, Date.now()),
+      claudeSources.calendar(codeFeed.chats, start, end),
+    ])
+    return { blocks: [...codexBlocks, ...claudeBlocks] }
+  }
+
   const timer = setInterval(() => refresh(), 5000)
   timer.unref()
   const ready = refresh()
   return {
-    ready, refresh, snapshot, addClaude,
+    ready, refresh, snapshot, addClaude, transcript, calendar,
     setStarred: (value) => setMark(value, "starred"),
     setFlagged: (value) => setMark(value, "flagged"),
     saveFlagNote,

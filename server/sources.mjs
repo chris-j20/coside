@@ -3,13 +3,19 @@ import {
   chmodSync, closeSync, copyFileSync, existsSync, globSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join, normalize, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
 import { assistantText, claudeLink, replyPreview, shortText, timestamp, uuid } from "../src/lib/claude-import.mjs"
 
+import { claudeEntries, codexEntry, codexItemTypes, codexRolloutEntries, emptyTranscript, fileTranscript } from "./transcripts.mjs"
+import { overlaps, readCalendarFile } from "./calendar.mjs"
+
 const run = promisify(execFile)
 const claudeDesktopResume = (id) => `claude://resume?session=${id}`
+const dotId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}~[a-f0-9]{32}$/i
+const dotProfileKey = "cloud-aeon-profiles-v1:"
+const dotActivityKey = "aeon-last-activity-v1:"
 
 function readDatabase(path, read) {
   const db = new DatabaseSync(path, { readOnly: true })
@@ -48,6 +54,16 @@ export function projectName(path, home) {
   return shortText(basename(path.split("/.claude/worktrees/")[0]), 100)
 }
 
+function codexProject(cwd, roots) {
+  if (typeof cwd !== "string" || !isAbsolute(cwd)) return ""
+  const directory = resolve(cwd)
+  const root = roots.find(({ path }) => directory === path || directory.startsWith(path.endsWith(sep) ? path : path + sep))
+  for (let path = directory; path !== root?.path && path !== dirname(path); path = dirname(path)) {
+    if (existsSync(join(path, ".git"))) return basename(path)
+  }
+  return root?.name ?? ""
+}
+
 async function codexWriterLocks(directory) {
   if (process.platform !== "darwin" || !existsSync(directory)) return null
 
@@ -63,6 +79,12 @@ async function codexWriterLocks(directory) {
 
 function codexPreviews(path, chats, activeTurns) {
   readDatabase(path, (db) => {
+    const fields = new Set(db.prepare("PRAGMA table_info(thread_items)").all().map(({ name }) => name))
+    const clocks = ["created_at_ms", "started_at_ms", "completed_at_ms"].filter((field) => fields.has(field))
+      .map((field) => `COALESCE(${field}, 0)`)
+    const eventClock = clocks.length === 1 ? clocks[0] : `max(${clocks.join(", ")})`
+    const latestActivity = clocks.length ? db.prepare(`SELECT max(${eventClock}) AS at
+      FROM thread_items WHERE thread_id=? AND turn_id=?`) : null
     const latestReply = db.prepare(`
       SELECT substr(json_extract(item_json, '$.text'), 1, 1200) AS text, rollout_ordinal AS ordinal
       FROM thread_items
@@ -80,9 +102,12 @@ function codexPreviews(path, chats, activeTurns) {
     `)
     for (const chat of chats) {
       const reply = latestReply.get(chat.id)
-      const summary = chat.state === "running"
-        ? latestSummary.get(chat.id, activeTurns.get(chat.id), reply?.ordinal ?? -1)
+      const turn = chat.state === "running" ? activeTurns.get(chat.id) : null
+      const summary = turn
+        ? latestSummary.get(chat.id, turn, reply?.ordinal ?? -1)
         : null
+      const at = turn ? timestamp(latestActivity?.get(chat.id, turn)?.at) : null
+      if (at && at > (chat.updatedAt ?? 0)) chat.activityAt = at
       const preview = replyPreview(summary?.text) || replyPreview(reply?.text)
       if (preview) chat.preview = preview
     }
@@ -108,8 +133,10 @@ export async function codexChats(directory) {
   const dbPath = join(directory, database)
   const fields = new Set(query(dbPath, "PRAGMA table_info(threads)").map(({ name }) => name))
   const tables = new Set(query(dbPath, "SELECT name FROM sqlite_master WHERE type='table'").map(({ name }) => name))
-  const roots = tables.has("project_roots")
+  const roots = tables.has("project_roots") && tables.has("projects")
     ? query(dbPath, "SELECT path, name FROM project_roots JOIN projects ON projects.id=project_roots.project_id")
+      .filter(({ path }) => typeof path === "string" && isAbsolute(path))
+      .map(({ path, name }) => ({ path: resolve(path), name }))
     : []
   roots.sort((a, b) => b.path.length - a.path.length)
 
@@ -149,12 +176,11 @@ export async function codexChats(directory) {
 
   const scheduled = scheduledCodexThreads(directory)
   const chats = rows.filter(({ id }) => uuid.test(id)).map((row) => {
-    const root = roots.find(({ path }) => row.cwd === path || row.cwd?.startsWith(path + sep))
     const running = activeTurns.has(row.id) && (locks?.has(row.id) ?? Date.now() - row.metadataAt < 90_000)
     return {
       id: row.id, provider: "codex", kind: "codex",
       title: shortText(row.title) || "Untitled chat",
-      project: shortText(row.assignedProject || root?.name, 100),
+      project: shortText(row.assignedProject || codexProject(row.cwd, roots), 100),
       updatedAt: timestamp(row.updatedAt),
       state: running ? "running" : history ? "idle" : "unknown",
       unread: Boolean(row.unread),
@@ -171,6 +197,183 @@ export async function codexChats(directory) {
     }
   }
   return { chats, detail: "Refreshes every 5 seconds" }
+}
+
+export function codexTranscript(directory, id, cursor, limit) {
+  const history = newestDb(directory, "thread_history")
+  if (history && cursor?.source !== "file") {
+    let rows
+    try {
+      rows = readDatabase(join(directory, history), (db) => {
+        const fields = db.prepare("PRAGMA table_info(thread_items)").all()
+        const at = fields.some(({ name }) => name === "created_at_ms") ? "created_at_ms" : "NULL"
+        return db.prepare(`
+          SELECT rollout_ordinal AS ordinal, item_type AS type, item_json AS item, ${at} AS at
+          FROM thread_items WHERE thread_id=? AND rollout_ordinal<?
+            AND item_type IN (${codexItemTypes.map(() => "?").join(", ")})
+          ORDER BY rollout_ordinal DESC LIMIT ?
+        `).all(id, cursor?.offset ?? Number.MAX_SAFE_INTEGER, ...codexItemTypes, limit + 1)
+      })
+    } catch {
+      // Older Codex versions may only have a rollout file.
+    }
+    if (rows?.length || cursor) {
+      const page = rows?.slice(0, limit) ?? []
+      return {
+        events: page.reverse().flatMap(({ ordinal, type, item, at }) => {
+          const event = codexEntry(type, safeJson(item), `index:${ordinal}`, at)
+          return event ? [event] : []
+        }),
+        nextBefore: rows?.length > limit ? `index:${page[0].ordinal}` : null,
+      }
+    }
+  }
+  if (cursor?.source === "index") return emptyTranscript()
+  const state = newestDb(directory, "state")
+  if (!state) return emptyTranscript()
+  const path = readDatabase(join(directory, state), (db) => {
+    if (!db.prepare("PRAGMA table_info(threads)").all().some(({ name }) => name === "rollout_path")) return null
+    return db.prepare("SELECT rollout_path FROM threads WHERE id=?").get(id)?.rollout_path
+  })
+  return typeof path === "string" && isAbsolute(path) && basename(path).endsWith(`-${id}.jsonl`) && existsSync(path)
+    ? fileTranscript(path, cursor?.offset, limit, codexRolloutEntries)
+    : emptyTranscript()
+}
+
+export async function codexCalendar(directory, chats, start, end, now) {
+  const database = newestDb(directory, "state")
+  if (!database) return []
+  const records = readDatabase(join(directory, database), (db) => {
+    const fields = new Set(db.prepare("PRAGMA table_info(threads)").all().map(({ name }) => name))
+    const createdSeconds = fields.has("created_at") ? "created_at * 1000" : "NULL"
+    const created = fields.has("created_at_ms") ? `COALESCE(created_at_ms, ${createdSeconds})` : createdSeconds
+    const model = fields.has("model") ? "model" : "NULL"
+    const path = fields.has("rollout_path") ? "rollout_path" : "NULL"
+    return new Map(db.prepare(`SELECT id, ${created} AS created, ${model} AS model, ${path} AS path FROM threads WHERE archived=0`)
+      .all().map((row) => [row.id, row]))
+  })
+  const candidates = chats.filter((chat) => {
+    const row = records.get(chat.id)
+    return row && (timestamp(row.created) ?? 0) < end && (chat.state === "running" || !chat.updatedAt || chat.updatedAt >= start)
+  })
+
+  const history = newestDb(directory, "thread_history")
+  const indexed = new Map()
+  if (history) {
+    try {
+      readDatabase(join(directory, history), (db) => {
+        const turns = db.prepare("SELECT turn_id, started_at, completed_at, duration_ms, status FROM thread_turns WHERE thread_id=?")
+        const messages = db.prepare(`SELECT turn_id, created_at_ms FROM thread_items
+          WHERE thread_id=? AND item_type='userMessage' AND created_at_ms>=? AND created_at_ms<?`)
+        for (const chat of candidates) {
+          const rows = turns.all(chat.id)
+          if (!rows.some((row) => row.started_at || row.completed_at)) continue
+          const prompts = new Map()
+          for (const { turn_id, created_at_ms } of messages.all(chat.id, start, end)) {
+            if (!prompts.has(turn_id)) prompts.set(turn_id, [])
+            prompts.get(turn_id).push(created_at_ms)
+          }
+          const blocks = []
+          for (const row of rows) {
+            const from = timestamp(row.started_at * 1000) ?? timestamp(row.completed_at * 1000)
+            if (from === null) continue
+            const running = chat.state === "running" && row.status === "inProgress"
+            const to = timestamp(row.completed_at * 1000) ?? (running ? now : from + (row.duration_ms ?? 0))
+            blocks.push({ id: row.turn_id, start: from, end: Math.max(from, to), prompts: prompts.get(row.turn_id) ?? [] })
+          }
+          indexed.set(chat.id, blocks)
+        }
+      })
+    } catch {
+      // Older history indexes fall back to the local rollout.
+    }
+  }
+
+  const activity = []
+  for (const chat of candidates) {
+    const row = records.get(chat.id)
+    const created = timestamp(row.created) ?? 0
+    const validPath = typeof row.path === "string" && isAbsolute(row.path) && basename(row.path).endsWith(`-${chat.id}.jsonl`)
+    const blocks = indexed.get(chat.id) ?? (validPath ? await readCalendarFile(row.path, "codex") : [])
+    for (const [index, block] of blocks.entries()) {
+      // Forked chats include their parent's earlier turns.
+      if (block.end < created || !overlaps(block, start, end)) continue
+      activity.push({ ...block, start: Math.max(created, block.start), id: `${chat.id}:${block.id ?? index}`, chatId: chat.id,
+        kind: "codex", model: block.model || shortText(row.model, 100) })
+    }
+  }
+  return activity
+}
+
+export function dotChats(directory) {
+  const path = join(directory, ".codex-global-state.sqlite")
+  if (!existsSync(path)) return { chats: [], detail: "No cached Dot chats" }
+
+  const byId = new Map()
+  const deleted = new Set()
+  // Read the profile cache after the sidebar and primary snapshots so it wins ties on the title.
+  const rows = query(path, `SELECT key, value FROM settings
+    WHERE key IN ('cloud-aeon-sidebar-cache-v1', 'primary-aeon-selection-v1') OR key LIKE ? OR key LIKE ?
+    ORDER BY key DESC`, `${dotProfileKey}%`, `${dotActivityKey}%`)
+  const activityByThread = new Map()
+  for (const { key, value } of rows) {
+    if (!key.startsWith(dotActivityKey)) continue
+    const threadId = key.slice(dotActivityKey.length)
+    activityByThread.set(threadId, Math.max(activityByThread.get(threadId) ?? 0, timestamp(safeJson(value)) ?? 0))
+  }
+  for (const { key, value } of rows) {
+    const cache = safeJson(value)
+    if (!cache || typeof cache !== "object") continue
+    const scoped = key.startsWith(dotProfileKey)
+    const accountId = scoped ? safeJson(key.slice(dotProfileKey.length))?.[0] : cache.accountId
+    if (typeof accountId !== "string" || !uuid.test(accountId)) continue
+
+    const snapshotAt = timestamp(cache.refreshStartedAtMs) ?? 0
+    const profiles = Object.values(cache.profilesByThreadId ?? {})
+    const { selection, profile } = cache.response ?? {}
+    if (selection?.available === true && selection.aeon_id === profile?.id) profiles.push(profile)
+    if (scoped) {
+      for (const [id, entry] of Object.entries(cache)) {
+        if (!dotId.test(id) || !id.startsWith(`${accountId}~`)) continue
+        if (entry?.status === "deleted") deleted.add(id)
+        if (entry?.status === "available" && entry.profile?.id === id) profiles.push(entry.profile)
+      }
+    }
+
+    for (const profile of profiles) {
+      const id = profile?.id
+      if (typeof id !== "string" || !dotId.test(id) || !id.startsWith(`${accountId}~`)
+        || ["deleted", "deleting"].includes(profile.status)) continue
+
+      const profileAt = timestamp(profile.updated_at) ?? timestamp(profile.created_at) ?? 0
+      const message = profile.messaging_room_preview?.message_preview
+      const messageAt = timestamp(message?.latest_item_timestamp) ?? 0
+      const previous = byId.get(id)
+      const title = shortText(profile.display_name)
+      const useTitle = title && profileAt >= (previous?.titleAt ?? 0)
+      const text = replyPreview(message?.preview)
+      const observedAt = Math.max(messageAt, snapshotAt)
+      const preview = previous?.preview
+      const usePreview = text && (!preview || messageAt > preview.at
+        || (messageAt === preview.at && observedAt >= preview.observedAt))
+      byId.set(id, {
+        title: useTitle ? title : previous?.title,
+        titleAt: useTitle ? profileAt : previous?.titleAt ?? 0,
+        preview: usePreview ? { text, at: messageAt, observedAt } : preview,
+        activityAt: Math.max(activityByThread.get(profile.active_root_thread_id) ?? 0, previous?.activityAt ?? 0),
+        updatedAt: Math.max(profileAt, messageAt, previous?.updatedAt ?? 0),
+      })
+    }
+  }
+  const chats = [...byId].filter(([id]) => !deleted.has(id))
+    .map(([id, { title, updatedAt, preview, activityAt }]) => ({
+      id, provider: "chatgpt", kind: "dot", origin: ADAPTERS.dot,
+      title: title || "Dot chat", project: "", updatedAt: updatedAt || null,
+      state: "unknown", href: `https://chatgpt.com/dots/${id}`,
+      ...(activityAt && { activityAt }),
+      ...(preview && preview.observedAt >= activityAt && { preview: preview.text, previewAt: preview.at || null }),
+    }))
+  return { chats, detail: chats.length ? "ChatGPT Desktop cache" : "No cached Dot chats" }
 }
 
 function fileReader() {
@@ -258,6 +461,7 @@ function fileRows(directory, pattern, read) {
 
 export function createClaudeSources(directory, desktop, home) {
   const cached = fileReader()
+  let transcriptPaths = new Map()
 
   function code() {
     const live = new Map(fileRows(join(directory, "sessions"), "*.json", (path) => {
@@ -276,10 +480,13 @@ export function createClaudeSources(directory, desktop, home) {
       if (uuid.test(meta.cliSessionId)) records.set(meta.cliSessionId, meta)
     }
 
+    const paths = new Map()
     const transcripts = new Map(fileRows(join(directory, "projects"), "*/*.jsonl", (path, info) => {
       const id = basename(path, ".jsonl")
       if (!uuid.test(id)) return
-      return [[id, { ...cached(path, info, () => codeTranscript(path, info.size)), updatedAt: info.mtimeMs }]]
+      const transcript = cached(path, info, () => codeTranscript(path, info.size))
+      paths.set(id, path)
+      return [[id, { ...transcript, updatedAt: info.mtimeMs }]]
     }))
 
     const chats = [...new Set([...records.keys(), ...transcripts.keys(), ...live.keys()])].flatMap((id) => {
@@ -306,6 +513,7 @@ export function createClaudeSources(directory, desktop, home) {
         href: claudeDesktopResume(id),
       }]
     })
+    transcriptPaths = paths
     return { chats, detail: existsSync(directory) || existsSync(desktop) ? "Refreshes every 5 seconds" : "Local history unavailable" }
   }
 
@@ -364,10 +572,27 @@ export function createClaudeSources(directory, desktop, home) {
     return { chats: [...coworkSpaces(), ...coworkLocal()], vm }
   }
   let loggedVm = false
-  return { code, cowork }
+  function transcript(id, cursor, limit) {
+    const path = transcriptPaths.get(id)
+    return path && existsSync(path) ? fileTranscript(path, cursor?.offset, limit, claudeEntries) : emptyTranscript()
+  }
+  async function calendar(chats, start, end) {
+    const activity = []
+    for (const chat of chats) {
+      const path = transcriptPaths.get(chat.id)
+      if (!path || (chat.updatedAt && chat.updatedAt < start)) continue
+      const blocks = await readCalendarFile(path, "code")
+      for (const [index, block] of blocks.entries()) {
+        if (overlaps(block, start, end)) activity.push({ ...block, kind: "code", chatId: chat.id, id: `${chat.id}:${index}` })
+      }
+    }
+    return activity
+  }
+  return { code, cowork, transcript, calendar }
 }
 
 export const ADAPTERS = {
+  dot: "dot-cache@1",
   claudeCode: "claude-code@1",
   coworkLocal: "cowork-local@1",
   coworkSpaces: "cowork-spaces@1",
