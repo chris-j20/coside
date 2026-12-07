@@ -84,9 +84,7 @@ The server listens on `127.0.0.1`. It sends chat metadata and short agent-reply 
 
 Cosuite is a collection of local tools for working with AI agents.
 
-| App | What it does |
-| --- | --- |
-| <img src="https://raw.githubusercontent.com/chris-j20/coop/main/public/coop.svg" width="24" height="24" alt=""> [Coop](https://github.com/chris-j20/coop) | Review messages and commitments, draft replies, and approve agent handoffs from a local inbox. |
-| <img src="https://raw.githubusercontent.com/chris-j20/coskill/main/public/coskill.svg" width="24" height="24" alt=""> [Coskill](https://github.com/chris-j20/coskill) | Find, search, and read local agent skills in a Markdown library. |
-| <img src="https://raw.githubusercontent.com/chris-j20/cospeak/main/static/cospeak-32.png" width="24" height="24" alt=""> [Cospeak](https://github.com/chris-j20/cospeak) | Record live dictation, transcribe audio, and generate speech with custom voices on your Mac. |
-| <img src="https://raw.githubusercontent.com/chris-j20/codash/main/web/mark.svg" width="24" height="24" alt=""> [Codash](https://github.com/chris-j20/codash) | Monitor local services, open their Tailnet or local links, and start or stop configured macOS services. |
+- <a href="https://github.com/chris-j20/coop"><img src="https://raw.githubusercontent.com/chris-j20/coop/main/public/coop.svg" width="24" height="24" alt="">&nbsp;Coop</a> — Review messages and commitments, draft replies, and approve agent handoffs from a local inbox.
+- <a href="https://github.com/chris-j20/coskill"><img src="https://raw.githubusercontent.com/chris-j20/coskill/main/public/coskill.svg" width="24" height="24" alt="">&nbsp;Coskill</a> — Find, search, and read local agent skills in a Markdown library.
+- <a href="https://github.com/chris-j20/cospeak"><img src="https://raw.githubusercontent.com/chris-j20/cospeak/main/static/cospeak-32.png" width="24" height="24" alt="">&nbsp;Cospeak</a> — Record live dictation, transcribe audio, and generate speech with custom voices on your Mac.
+- <a href="https://github.com/chris-j20/codash"><img src="https://raw.githubusercontent.com/chris-j20/codash/main/web/mark.svg" width="24" height="24" alt="">&nbsp;Codash</a> — Monitor local services, open their Tailnet or local links, and start or stop configured macOS services.
