@@ -86,5 +86,5 @@ Cosuite is a collection of local tools for working with AI agents.
 
 | App | What it does |
 | --- | --- |
-| <img src="https://raw.githubusercontent.com/chris-j20/coop/main/public/coop.svg" width="20" height="20" alt=""> [Coop](https://github.com/chris-j20/coop) | Review messages and commitments, draft replies, and approve agent handoffs from a local inbox. |
-| <img src="https://raw.githubusercontent.com/chris-j20/coskill/main/public/coskill.svg" width="20" height="20" alt=""> [Coskill](https://github.com/chris-j20/coskill) | Find, search, and read local agent skills in a Markdown library. |
+| <img src="https://raw.githubusercontent.com/chris-j20/coop/main/public/coop.svg" width="24" height="24" alt=""> [Coop](https://github.com/chris-j20/coop) | Review messages and commitments, draft replies, and approve agent handoffs from a local inbox. |
+| <img src="https://raw.githubusercontent.com/chris-j20/coskill/main/public/coskill.svg" width="24" height="24" alt=""> [Coskill](https://github.com/chris-j20/coskill) | Find, search, and read local agent skills in a Markdown library. |

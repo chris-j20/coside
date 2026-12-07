@@ -478,6 +478,7 @@ function useAppearance() {
       themeColor?.setAttribute("content", dark ? "#202020" : "#fafafa")
     }
     applyAppearance()
+    window.webkit?.messageHandlers?.cosideAppearance?.postMessage(appearance)
     if (appearance !== "system") return
     systemDark.addEventListener("change", applyAppearance)
     return () => systemDark.removeEventListener("change", applyAppearance)

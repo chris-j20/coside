@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 @MainActor
-final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private let port = Bundle.main.object(forInfoDictionaryKey: "CosidePort") as? Int ?? 4317
     private var address: URL { URL(string: "http://127.0.0.1:\(port)/")! }
     private var window: NSWindow!
@@ -40,7 +40,9 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         window.setFrameAutosaveName("CosideSidebar")
         window.level = defaults.bool(forKey: "keepOnTop") ? .floating : .normal
 
-        webView = WKWebView()
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(self, name: "cosideAppearance")
+        webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         // AppKit popovers use window coordinates, so keep the content view unflipped.
@@ -62,6 +64,7 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
 
     func applicationWillTerminate(_ notification: Notification) {
         startup?.cancel()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "cosideAppearance")
         if server?.isRunning == true { server?.terminate() }
     }
 
@@ -137,6 +140,19 @@ final class CosideApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
         <h1>Coside couldn’t start</h1>
         <p>Check that Node is installed and that port \(port) is available. Choose View → Reload to try again.</p>
         """, baseURL: nil)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.name == "cosideAppearance", message.frameInfo.isMainFrame,
+              origin.protocol == address.scheme, origin.host == address.host, origin.port == port,
+              let appearance = message.body as? String else { return }
+        switch appearance {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "system": NSApp.appearance = nil
+        default: break
+        }
     }
 
     private func isBrowserChatLink(_ target: URL) -> Bool {
