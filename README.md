@@ -1,5 +1,7 @@
 # Coside
 
+<img src="src/favicon.svg" width="64" height="64" alt="">
+
 Coside is a local Mac and web sidebar for finding and resuming AI chats. It brings live Codex and Claude Code activity together with saved Claude Chat and Cowork sessions. Search across projects and sources, star or flag important chats, and reopen them where you left off.
 
 In a wider window, read local transcripts side by side in Columns or use Calendar to see when work happened by project, tool, or model. Coside reads data already on your Mac and runs without a separate account or API key.
@@ -75,3 +77,14 @@ Calendar has hourly Day, 3 days, and Week grids, plus Month, Quarter, and Year s
 **Caveats.** Claude’s local files and export format aren’t documented and can change. Each reader is versioned (the `origin` field, for example `cowork-spaces@1`). A file that can’t be parsed is logged once and skipped, and the rest of the feed carries on. Coside never writes to `~/.claude` or `~/Library/Application Support/Claude`.
 
 The server listens on `127.0.0.1`. It sends chat metadata and short agent-reply previews to the sidebar. When available, active Codex chats show Codex’s displayable thinking summaries, and inactive Codex chats use Codex’s unread receipts. Imports save session links, titles, projects, dates, and a bounded agent-reply preview when one is present under `~/Library/Application Support/Coside`. No accounts or API keys are required.
+
+## Cosuite
+
+<img src="docs/cosuite.svg" width="48" height="48" alt="Cosuite icon">
+
+Cosuite is a collection of local tools for working with AI agents.
+
+| App | What it does |
+| --- | --- |
+| <img src="https://raw.githubusercontent.com/chris-j20/coop/main/public/coop.svg" width="20" height="20" alt=""> [Coop](https://github.com/chris-j20/coop) | Review messages and commitments, draft replies, and approve agent handoffs from a local inbox. |
+| <img src="https://raw.githubusercontent.com/chris-j20/coskill/main/public/coskill.svg" width="20" height="20" alt=""> [Coskill](https://github.com/chris-j20/coskill) | Find, search, and read local agent skills in a Markdown library. |
