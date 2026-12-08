@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import {
-  Bot, Check, ChevronDown, Clock, Cog, Flag, Folder, ListFilter, Pipette, RefreshCw, Search, Star, Upload, X,
+  Bot, Check, ChevronDown, Clock, Cog, Folder, ListFilter, Pipette, RefreshCw, Search, Square, SquareCheck, Star, Upload, X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -9,13 +9,15 @@ import {
   DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Textarea } from "@/components/ui/textarea"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { claudeLink, importClaude } from "@/lib/claude-import.mjs"
 import { formatActivityAge, groupChats } from "@/lib/recency.mjs"
 import { applyTint, readTint, saveTint, tintContrast, tintPresets } from "@/lib/primary-tint.mjs"
+import { ChatTodos } from "./chat-todos"
 import { ChatCalendar } from "./calendar"
-import { ChatColumns, LayoutSwitch, useChatLayout } from "./columns"
+import { ChatColumns, ChatDialog, LayoutSwitch, useChatLayout } from "./columns"
+import { UsageView } from "./usage"
+import brandIcon from "./favicon.svg?url"
 import "./styles.css"
 
 const canAllowDockBadge = window.isSecureContext && typeof navigator.setAppBadge === "function" && typeof Notification === "function"
@@ -28,11 +30,12 @@ const dateTooltip = new Intl.DateTimeFormat("en-GB", {
 const chatKey = ({ kind, id }) => `${kind}:${id}`
 const chatMarks = [
   { field: "starred", action: "star", Icon: Star },
-  { field: "flagged", action: "flag", Icon: Flag },
 ]
+const openTodos = (chat) => (chat.todos ?? []).filter(({ done }) => !done)
+const todoFilter = { label: "Todo", empty: "No open todos", includes: (chat) => openTodos(chat).length > 0 }
 const statusFilters = [
   { label: "Starred", empty: "No starred chats", includes: (chat) => chat.starred },
-  { label: "Flagged", empty: "No flagged chats", includes: (chat) => chat.flagged },
+  todoFilter,
   { label: "Unread", empty: "No unread chats", includes: (chat) => chat.unread },
 ]
 const moreStatusFilters = [
@@ -85,7 +88,6 @@ function useFeed() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body,
-        keepalive: field === "flagNote" && body.length < 16_000,
         signal: AbortSignal.timeout(4000),
       })
       const result = await response.json()
@@ -105,10 +107,35 @@ function useFeed() {
     }
   }
 
+  async function updateTodo({ kind, id }, todo) {
+    setMarkError("")
+    try {
+      const response = await fetch("/api/todo", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, chatId: id, ...todo }),
+        keepalive: true,
+        signal: AbortSignal.timeout(4000),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error)
+      latest.current++
+      setFeed((current) => current && {
+        ...current,
+        chats: current.chats.map((chat) => chat.kind === kind && chat.id === id
+          ? { ...chat, todos: result.todos }
+          : chat),
+      })
+      return true
+    } catch (error) {
+      setMarkError(error.name === "Error" && error.message ? error.message : "Coside couldn’t save the todo. Try again.")
+      return false
+    }
+  }
+
   return {
-    feed, error, markError, updating, load,
+    feed, error, markError, updating, load, updateTodo,
     setMark: (chat, { field, action }, selected) => updateChat(chat, field, action, selected),
-    saveFlagNote: (chat, note) => updateChat(chat, "flagNote", "flag-note", note),
   }
 }
 
@@ -116,12 +143,11 @@ function ChatMark({ chat, mark, setMark }) {
   const [saving, setSaving] = useState(false)
   const { field, action, Icon } = mark
   const selected = Boolean(chat[field])
-  const label = action === "star" ? "Star" : "Flag"
-  const hint = selected ? (action === "star" ? "Unstar chat" : "Unflag chat") : `${label} chat`
+  const hint = selected ? "Unstar chat" : "Star chat"
 
   return (
     <Button variant="ghost" size="icon-xs" className={`chat-mark ${field}`}
-      aria-label={`${label} ${chat.title}`} aria-pressed={selected}
+      aria-label={`Star ${chat.title}`} aria-pressed={selected}
       aria-disabled={saving} title={hint}
       onClick={async () => {
         if (saving) return
@@ -134,49 +160,18 @@ function ChatMark({ chat, mark, setMark }) {
   )
 }
 
-function useFlagNote(chat, saveFlagNote) {
-  const [draft, setDraft] = useState(null)
-  const queued = useRef(null)
-  const saving = useRef(false)
-  const note = draft ?? chat.flagNote ?? ""
+function ChatRow({ chat, now, setMark, updateTodo, todos, previouslyUnread, showPreview = true, onOpen }) {
+  const [composing, setComposing] = useState(false)
+  const composer = useRef(null)
+  useLayoutEffect(() => {
+    if (composing) composer.current?.focus()
+  }, [composing])
 
-  async function flush() {
-    if (saving.current) return
-    saving.current = true
-    while (queued.current !== null) {
-      const next = queued.current
-      queued.current = null
-      const saved = await saveFlagNote(chat, next)
-      if (queued.current !== null) continue
-      if (saved) setDraft(null)
-      else queued.current = next
-      break
-    }
-    saving.current = false
+  function addNext() {
+    if (composing) composer.current?.focus()
+    else setComposing(true)
   }
 
-  function change(value) {
-    setDraft(value)
-    queued.current = value
-    void flush()
-  }
-
-  return { note, change, flush }
-}
-
-function ChatRow({ chat, now, setMark, saveFlagNote, previouslyUnread, showPreview = true, onOpen }) {
-  const { note, change, flush } = useFlagNote(chat, saveFlagNote)
-  const [editingNote, setEditingNote] = useState(false)
-  const [promptOpen, setPromptOpen] = useState(false)
-  const rowRef = useRef(null)
-  const titleRef = useRef(null)
-  const addNoteButton = useRef(null)
-  const promptTimer = useRef(null)
-  const focusPrompt = useRef(false)
-  const focusEditor = useRef(false)
-  const focusSavedNote = useRef(false)
-  const showNote = Boolean(chat.flagged && (note || editingNote))
-  const canAddNote = chat.flagged && !showNote
   const app = service[chat.kind]
   const opensInBrowser = chat.href.startsWith("https://")
   const status = chat.state === "running" ? "Running" :
@@ -195,164 +190,56 @@ function ChatRow({ chat, now, setMark, saveFlagNote, previouslyUnread, showPrevi
   const titleHint = showPreview && chat.previewAt
     ? [timestamp, `Cached message from ${dateTooltip.format(chat.previewAt)}`].filter(Boolean).join("\n") : timestamp
 
-  function showPrompt(delay = 0) {
-    clearTimeout(promptTimer.current)
-    if (!canAddNote) return
-    if (delay) promptTimer.current = setTimeout(() => setPromptOpen(true), delay)
-    else setPromptOpen(true)
-  }
-
-  function hidePrompt() {
-    clearTimeout(promptTimer.current)
-    focusPrompt.current = false
-    setPromptOpen(false)
-  }
-
-  function editNote() {
-    focusEditor.current = true
-    setEditingNote(true)
-    hidePrompt()
-  }
-
-  function leavePrompt() {
-    clearTimeout(promptTimer.current)
-    if (!canAddNote) return
-    promptTimer.current = setTimeout(() => {
-      if (!titleRef.current?.matches(":focus-visible") && !addNoteButton.current?.matches(":focus-visible")) hidePrompt()
-    }, 180)
-  }
-
-  useEffect(() => {
-    if (!chat.flagged) setEditingNote(false)
-    if (!canAddNote) hidePrompt()
-    else if (rowRef.current?.matches(":hover, :focus-within")) showPrompt(360)
-    return () => clearTimeout(promptTimer.current)
-  }, [canAddNote, chat.flagged])
-
   const statusLabel = `${status ? `, ${status.toLowerCase()}` : ""}${scheduledWhileRunning ? ", scheduled" : ""}${chat.headless ? `, ${headlessLabel}` : ""}`
-  const titleProps = {
-    ref: titleRef,
-    className: "chat-title",
-    "aria-describedby": previewId,
-    title: canAddNote ? undefined : titleHint,
-    onFocus: (event) => { if (event.currentTarget.matches(":focus-visible")) showPrompt() },
-    onKeyDown: (event) => {
-      if (!canAddNote || event.key !== "Tab" || event.shiftKey) return
-      event.preventDefault()
-      if (addNoteButton.current) addNoteButton.current.focus()
-      else {
-        focusPrompt.current = true
-        showPrompt()
-      }
-    },
-  }
+  const titleProps = { className: "chat-title", "aria-describedby": previewId, title: titleHint }
 
   return (
-    <Popover open={Boolean(canAddNote && promptOpen)} onOpenChange={hidePrompt}>
-      <PopoverAnchor asChild>
-        <div ref={rowRef} className="chat-item" data-chat-key={chatKey(chat)}
-          onPointerEnter={(event) => { if (event.pointerType !== "touch") showPrompt(360) }}
-          onPointerLeave={leavePrompt}>
-          <div className="chat-row">
-            {onOpen
-              ? <button {...titleProps} type="button" aria-label={`Open “${chat.title}” transcript${statusLabel}`}
-                  onClick={onOpen}>{chat.title}</button>
-              : <a {...titleProps} href={chat.href} aria-label={`Open “${chat.title}” in ${app}${statusLabel}`}
-                  target={opensInBrowser ? "_blank" : undefined}
-                  rel={opensInBrowser ? "noreferrer" : undefined}>{chat.title}</a>}
-            {chat.kind === "dot" && !status && <span className="chat-status dot-icon" aria-hidden />}
-            {status && <span className={`chat-status ${status.toLowerCase()}`} aria-hidden
-              title={status === "Read" ? "Read during this visit" : status}>
-              {status === "Scheduled" && <Clock size={12} />}
+    <div className="chat-item" data-chat-key={chatKey(chat)}>
+      <div className="chat-row">
+        {onOpen
+          ? <button {...titleProps} type="button" aria-label={`Open “${chat.title}” transcript${statusLabel}`}
+              onClick={onOpen}>{chat.title}</button>
+          : <a {...titleProps} href={chat.href} aria-label={`Open “${chat.title}” in ${app}${statusLabel}`}
+              target={opensInBrowser ? "_blank" : undefined}
+              rel={opensInBrowser ? "noreferrer" : undefined}>{chat.title}</a>}
+        {chat.kind === "dot" && !status && <span className="chat-status dot-icon" aria-hidden />}
+        {status && <span className={`chat-status ${status.toLowerCase()}`} aria-hidden
+          title={status === "Read" ? "Read during this visit" : status}>
+          {status === "Scheduled" && <Clock size={12} />}
+        </span>}
+        {!status && botIcon}
+        {(scheduledWhileRunning || (status && botIcon)) && (
+          <div className="chat-status-stack">
+            {scheduledWhileRunning && <span className="chat-status scheduled" aria-hidden title="Scheduled">
+              <Clock size={12} />
             </span>}
-            {!status && botIcon}
-            {(scheduledWhileRunning || (status && botIcon)) && (
-              <div className="chat-status-stack">
-                {scheduledWhileRunning && <span className="chat-status scheduled" aria-hidden title="Scheduled">
-                  <Clock size={12} />
-                </span>}
-                {botIcon}
-              </div>
-            )}
-            {preview && <span className="chat-preview" id={previewId}>{preview}</span>}
-            {showNote && (editingNote ? (
-              <div className="flag-note flag-note-editor" data-note={note}>
-                <Textarea rows={1} value={note} placeholder="Add a note…" aria-label={`Flag note for ${chat.title}`}
-                  ref={(element) => {
-                    if (!element || !focusEditor.current) return
-                    focusEditor.current = false
-                    element.focus()
-                    element.setSelectionRange(element.value.length, element.value.length)
-                  }}
-                  onChange={(event) => change(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing ||
-                        event.nativeEvent.keyCode === 229) return
-                    event.preventDefault()
-                    focusSavedNote.current = Boolean(note)
-                    event.currentTarget.blur()
-                  }}
-                  onBlur={() => {
-                    setEditingNote(false)
-                    void flush()
-                  }} />
-              </div>
-            ) : (
-              <Button variant="ghost" className="flag-note flag-note-read"
-                aria-label={`Edit flag note for ${chat.title}`} aria-description={note}
-                ref={(element) => {
-                  if (!element || !focusSavedNote.current) return
-                  focusSavedNote.current = false
-                  element.focus()
-                }}
-                onClick={editNote}>{note}</Button>
-            ))}
-            {(chat.project || chat.runs > 1 || activity) && (
-              <span className="chat-meta">
-                {chat.project && <>
-                  <Folder className="chat-project-icon" size={11} aria-hidden />
-                  <span className="chat-project">{chat.project}</span>
-                </>}
-                {chat.runs > 1 && <span className="chat-runs" title="Newest run opens">{chat.runs} runs</span>}
-                {activity && <time className="chat-activity" dateTime={new Date(lastActivity).toISOString()}
-                  title={timestamp}>{activity}</time>}
-              </span>
-            )}
+            {botIcon}
           </div>
-          <div className="chat-actions">
-            {chatMarks.map((mark) => <ChatMark key={mark.field} chat={chat} mark={mark} setMark={setMark} />)}
-          </div>
-        </div>
-      </PopoverAnchor>
-      {canAddNote && (
-        <PopoverContent align="end" collisionPadding={8} sideOffset={3} className="flag-note-prompt"
-          aria-label="Flag note options"
-          onPointerEnter={() => showPrompt()} onPointerLeave={leavePrompt}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          onCloseAutoFocus={(event) => event.preventDefault()}
-          onEscapeKeyDown={() => {
-            if (document.activeElement === addNoteButton.current) titleRef.current?.focus()
-          }}>
-          {timestamp && <span>{timestamp}</span>}
-          <Button variant="ghost" size="xs" className="add-flag-note"
-            ref={(element) => {
-              addNoteButton.current = element
-              if (element && focusPrompt.current) {
-                focusPrompt.current = false
-                element.focus()
-              }
-            }}
-            onClick={editNote}
-            onKeyDown={(event) => {
-              if (event.key !== "Tab") return
-              event.preventDefault()
-              const next = event.shiftKey ? titleRef.current : rowRef.current?.querySelector(".chat-mark")
-              next?.focus()
-              hidePrompt()
-            }}>Add note</Button>
-        </PopoverContent>
-      )}
-    </Popover>
+        )}
+        {preview && <span className="chat-preview" id={previewId}>{preview}</span>}
+        {(chat.project || chat.runs > 1 || activity) && (
+          <span className="chat-meta">
+            {chat.project && <>
+              <Folder className="chat-project-icon" size={11} aria-hidden />
+              <span className="chat-project">{chat.project}</span>
+            </>}
+            {chat.runs > 1 && <span className="chat-runs" title="Newest run opens">{chat.runs} runs</span>}
+            {activity && <time className="chat-activity" dateTime={new Date(lastActivity).toISOString()}
+              title={timestamp}>{activity}</time>}
+          </span>
+        )}
+      </div>
+      <div className="chat-actions">
+        {chatMarks.map((mark) => <ChatMark key={mark.field} chat={chat} mark={mark} setMark={setMark} />)}
+        <Button variant="ghost" size="icon-xs" className="chat-mark todo-mark"
+          aria-label={`Add todo for ${chat.title}`} aria-expanded={Boolean(composing || todos.length)}
+          aria-pressed={Boolean(todos.length || composing)} title="Add todo" onClick={addNext}>
+          {todos.length && todos.every(({ done }) => done) ? <SquareCheck className="mark-symbol" /> : <Square className="mark-symbol" />}
+        </Button>
+      </div>
+      {(composing || todos.length > 0) && <ChatTodos rows={todos} composing={composing} composer={composer}
+        update={(todo) => updateTodo(chat, todo)} addNext={addNext} />}
+    </div>
   )
 }
 
@@ -548,8 +435,9 @@ function AppearanceSettings({ appearance, onAppearanceChange, tint, onTintChange
 }
 
 function App() {
-  const { feed, error, markError, updating, load, setMark, saveFlagNote } = useFeed()
+  const { feed, error, markError, updating, load, setMark, updateTodo } = useFeed()
   const { wide, layout, chooseLayout } = useChatLayout()
+  const showingUsage = layout === "usage"
   const [project, setProject] = useState("")
   const [projectSort, setProjectSort] = useState("last-active")
   const [search, setSearch] = useState("")
@@ -589,7 +477,7 @@ function App() {
 
   useEffect(() => {
     function shortcut(event) {
-      if (event.defaultPrevented || event.target?.closest?.("dialog[open]")) return
+      if (event.defaultPrevented || !searchField.current || event.target?.closest?.("dialog[open]")) return
       const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName) || event.target?.isContentEditable
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" || event.key === "/" && !typing) {
         event.preventDefault()
@@ -606,6 +494,16 @@ function App() {
   }, [project, source, search, chatFilter])
 
   const allChats = feed?.chats
+  const [linkedKey, setLinkedKey] = useState(() => new URLSearchParams(window.location.search).get("chat") ?? "")
+  const linkedChat = linkedKey && allChats?.find((chat) => chatKey(chat) === linkedKey)
+
+  function closeLinkedChat() {
+    const url = new URL(window.location.href)
+    url.searchParams.delete("chat")
+    window.history.replaceState(window.history.state, "", url)
+    setLinkedKey("")
+  }
+
   const projects = useMemo(() => {
     // The feed is already sorted by conversation activity, newest first.
     const names = [...new Set((allChats ?? []).map(({ project }) => project).filter(Boolean))]
@@ -634,12 +532,27 @@ function App() {
     setChatFilter(next)
   }
 
-  const chats = chatFilter ? matchingChats.filter((chat) =>
-    chatFilter.includes(chat) || (unreadView && seenUnread.has(chatKey(chat)))) : matchingChats
+  const todoScope = JSON.stringify([layout, project, source, query, chatFilter?.label])
+  const [seenTodos, setSeenTodos] = useState({ scope: null, ids: new Set() })
+  useEffect(() => {
+    const ids = matchingChats.flatMap((chat) => openTodos(chat).map(({ id }) => id))
+    setSeenTodos((current) => {
+      if (current.scope !== todoScope) return { scope: todoScope, ids: new Set(ids) }
+      if (ids.every((id) => current.ids.has(id))) return current
+      return { scope: todoScope, ids: new Set([...current.ids, ...ids]) }
+    })
+  }, [matchingChats, todoScope])
+  const todosFor = (chat) => (chat.todos ?? []).filter(({ id, done }) =>
+    !done || (seenTodos.scope === todoScope && seenTodos.ids.has(id)))
+  const todoCount = matchingChats.reduce((count, chat) => count + openTodos(chat).length, 0)
+  const chats = chatFilter ? matchingChats.filter((chat) => chatFilter === todoFilter ? todosFor(chat).length
+    : chatFilter.includes(chat) || (unreadView && seenUnread.has(chatKey(chat)))) : matchingChats
   const groups = layout === "list" ? groupChats(chats, now) : []
-  const viewProps = { chats, services: service, now, version: feed?.refreshedAt, loading: !feed, error, markError, reload: () => load(true) }
-  const renderChat = (chat, onOpen, showPreview) => <ChatRow key={chatKey(chat)} chat={chat} now={now}
-    setMark={setMark} saveFlagNote={saveFlagNote} previouslyUnread={unreadView && seenUnread.has(chatKey(chat))}
+  const todoError = markError || feed?.todoError
+  const viewProps = { chats, services: service, now, version: feed?.refreshedAt, loading: !feed, error,
+    markError: todoError, reload: () => load(true) }
+  const renderChat = (chat, onOpen, showPreview) => <ChatRow key={`${todoScope}:${chatKey(chat)}`} chat={chat} now={now}
+    setMark={setMark} updateTodo={updateTodo} todos={todosFor(chat)} previouslyUnread={unreadView && seenUnread.has(chatKey(chat))}
     onOpen={onOpen} showPreview={showPreview} />
   let remaining = visible
 
@@ -648,26 +561,29 @@ function App() {
       <header className="top">
         <div className="brand">
           <svg className="brand-mark" viewBox="24 24 80 80" width={26} height={26} aria-hidden="true">
-            <g transform="translate(128 0) scale(-1 1)">
-              <path fill="currentColor" d="M27 48a10 10 0 0 1 8-10l33-7v65l-33-7a10 10 0 0 1-8-10z" />
-              <path fill="#F97316" d="m77 31 16 5a10 10 0 0 1 8 10v35a10 10 0 0 1-8 10l-16 5z" />
-            </g>
+            <use href={brandIcon + "#glyph"} />
           </svg>
           Coside
         </div>
         <div className="top-actions">
           {wide && <LayoutSwitch layout={layout} chooseLayout={chooseLayout} />}
           <span className={`connection ${error ? "offline" : ""}`}><span className="status-dot" />{error ? "Offline" : "Local"}</span>
-          <Button variant="ghost" size="icon-sm" className="refresh-button" title="Refresh chat list"
+          {!showingUsage && <Button variant="ghost" size="icon-sm" className="refresh-button" title="Refresh chat list"
             aria-label="Refresh chat list" disabled={updating} onClick={() => load(true)}>
             <RefreshCw className={updating ? "spin" : ""} size={15} />
-          </Button>
+          </Button>}
           <AppearanceSettings appearance={appearance} onAppearanceChange={changeAppearance}
             tint={tint} onTintChange={changeTint} badgePermission={badgePermission} onAllowBadge={allowBadge} />
         </div>
       </header>
 
-      <div className="workspace">
+      {linkedKey && feed && !linkedChat && <p className="error-message" role="status">
+        This chat isn’t in Coside’s history. <button onClick={closeLinkedChat}>Dismiss</button>
+      </p>}
+      {linkedChat && <ChatDialog key={linkedKey} chat={linkedChat} name={service[linkedChat.kind]}
+        now={now} version={feed.refreshedAt} onDismiss={closeLinkedChat} />}
+
+      {showingUsage ? <UsageView /> : <div className="workspace">
         <div className="controls">
           <div className="search-tools">
             <div className="search">
@@ -714,7 +630,7 @@ function App() {
               <Button key={filter.label} variant={chatFilter === filter ? "secondary" : "outline"} size="sm"
                 className="status-chip" aria-pressed={chatFilter === filter}
                 onClick={() => selectFilter(chatFilter === filter ? null : filter)}>
-                {filter.label} <span className="chip-count">{matchingChats.filter(filter.includes).length}</span>
+                {filter.label} <span className="chip-count">{filter === todoFilter ? todoCount : matchingChats.filter(filter.includes).length}</span>
               </Button>
             ))}
             <DropdownMenu modal={false}>
@@ -762,7 +678,7 @@ function App() {
           renderHeader={(chat, onOpen) => renderChat(chat, onOpen, false)} />
         : <section ref={scroller} className="feed" aria-label="Chat list" tabIndex={0}>
           {error && <p className="error-message" role="status">{error} <button onClick={() => load(true)}>Retry</button></p>}
-          {markError && <p className="error-message" role="status">{markError}</p>}
+          {todoError && <p className="error-message" role="status">{todoError}</p>}
           {!feed && !error && <div className="empty" role="status">Reading local chat history…</div>}
           {feed && chats.length === 0 && <div className="empty">
             <ListFilter size={22} aria-hidden />
@@ -784,14 +700,15 @@ function App() {
           })}
           {chats.length > visible && <Button variant="ghost" className="show-more" onClick={() => setVisible(visible + pageSize)}>Show more chats</Button>}
         </section>}
-      </div>
+      </div>}
 
-      {sourcesOpen && <Sources sources={feed?.sources} load={load} />}
-      <footer className="footer">
-        <span>{feed ? `${chats.length} ${chats.length === 1 ? "chat" : "chats"}` : ""}</span>
+      {!showingUsage && sourcesOpen && <Sources sources={feed?.sources} load={load} />}
+      {!showingUsage && <footer className="footer">
+        <span>{feed && (chatFilter === todoFilter ? `${todoCount} ${todoCount === 1 ? "todo" : "todos"}`
+          : `${chats.length} ${chats.length === 1 ? "chat" : "chats"}`)}</span>
         <Button variant="ghost" size="sm" aria-expanded={sourcesOpen} aria-controls={sourcesOpen ? "sources" : undefined}
           onClick={() => setSourcesOpen(!sourcesOpen)}>Sources <ChevronDown size={13} className={sourcesOpen ? "open-chevron" : ""} /></Button>
-      </footer>
+      </footer>}
     </main>
   )
 }

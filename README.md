@@ -2,9 +2,9 @@
 
 <img src="src/favicon.svg" width="64" height="64" alt="">
 
-Coside is a local Mac and web sidebar for finding and resuming AI chats. It brings live Codex and Claude Code activity together with saved Claude Chat and Cowork sessions. Search across projects and sources, star or flag important chats, and reopen them where you left off.
+Coside is a local Mac and web sidebar for finding and resuming AI chats. It brings live Codex and Claude Code activity together with saved Claude Chat and Cowork sessions. Search across projects and sources, star important chats or add todos to a chat, and reopen them where you left off.
 
-In a wider window, read local transcripts side by side in Columns or use Calendar to see when work happened by project, tool, or model. Coside reads data already on your Mac and runs without a separate account or API key.
+In a wider window, read local transcripts side by side in Columns, see when work happened in Calendar, or track Codex and Claude allowance and token activity in Usage. Coside uses local data and existing sign-ins.
 
 ## Screenshots
 
@@ -53,13 +53,40 @@ For development, `npm run dev` loads local chats through the Vite server. `npm t
 
 Experimental Dot support is off by default. To test the Dot cache reader, start the server with `COSIDE_ENABLE_DOT=1`.
 
+## Private Tailnet access
+
+Coside binds to localhost. For Tailscale Serve, set `COSIDE_TAILNET_ORIGIN`
+to the exact HTTPS origin, including any port, and `COSIDE_TAILSCALE_USER`
+to the allowed Tailscale login. Forward only through Serve, which supplies
+the verified identity. Keep the origin and login in local service configuration.
+
+## Chat todos
+
+Use the square on a chat card to add todos. Enter saves the row and gives you another.
+Leaving the field also saves it. Completed rows stay visible until you switch views.
+
+Coside saves todos on this Mac by default. To create new todos in Coop instead,
+set `COSIDE_COOP_URL=http://127.0.0.1:4357` and `COSIDE_COOP_INBOX` to the
+inbox ID you want to use before starting Coside. If you open Coside over
+Tailnet, set `COSIDE_COOP_WEB_URL` to Coop’s HTTPS origin for **View in Coop**.
+A compatible Coop instance
+must be running on the same Mac. Each chat gets one Coop item for its linked
+tasks. Creating a todo does not approve agent work. Existing local todos stay
+local.
+
 ## Wide views
 
-Widen the window to 760 pixels or more to switch between **List**, **Columns**, and **Calendar**. The views share search, project, source, and status filters.
+Widen the window to 760 pixels or more to switch between **List**, **Columns**, **Calendar**, and **Usage**. List, Columns, and Calendar share search, project, source, and status filters.
 
 Columns shows active and recent chats side by side. Click the title of a Codex or Claude Code column to read its local transcript. The arrow opens the source app. Claude Chat and Cowork columns use the metadata and previews available to Coside.
 
 Calendar has hourly Day, 3 days, and Week grids, plus Month, Quarter, and Year summaries. Group the activity by Project, Tool, or Model and select a legend entry to filter. Click a work block to open its local transcript or source app. Local turn logs provide work intervals and prompt markers. Cloud chats appear at their latest known activity time.
+
+Usage graphs the remaining session and weekly allowance and observed changes in local token totals for Codex and Claude. Switch metrics, providers, and time ranges, or use the arrow keys on the graph to inspect a sample. Allowance requires an available provider sign-in. Token activity comes from local session history.
+
+Install [CodexBar](https://codexbar.app/) to record usage. Coside captures once per minute while its local server is running and keeps the history in `~/Library/Application Support/Coside/usage`. Gaps reflect sleep, downtime, or unavailable provider data. Claude allowance uses CodexBar’s Claude Code credential access. Coside saves usage totals and quota windows locally.
+
+For a custom CodexBar CLI install, set `COSIDE_CODEXBAR` to the executable path. To use an existing recorder such as Cocodex, start the server with `COSIDE_USAGE_HISTORY_DIR` set to its dated JSONL history directory. Coside reads that directory and leaves capture to the existing recorder.
 
 ## Chat sources
 

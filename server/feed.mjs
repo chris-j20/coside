@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { createTodos } from "./todos.mjs"
 import { importClaude } from "../src/lib/claude-import.mjs"
 import { browserHistoryProblems, claudeBrowserChats, codexCalendar, codexChats, codexTranscript, createClaudeSources, dotChats } from "./sources.mjs"
 
@@ -15,6 +16,7 @@ export function createFeed({
 } = {}) {
   const importsFile = join(storage, "claude-chats.json")
   const preferencesFile = join(storage, "preferences.sqlite")
+  const todos = createTodos(storage)
   const claudeSources = createClaudeSources(claude, desktop, home)
   let codexFeed = { detail: "Reading local history", chats: [] }
   let dotFeed = { detail: "Reading local cache", chats: [] }
@@ -238,6 +240,12 @@ export function createFeed({
   const ready = refresh()
   return {
     ready, refresh, snapshot, addClaude, transcript, calendar,
+    readTodos: todos.read,
+    updateTodo: (value) => {
+      const key = preferenceKey({ kind: value?.kind, id: value?.chatId })
+      const chat = snapshot().chats.find((row) => `${row.kind}:${row.id}` === key)
+      return todos.update(chat, value)
+    },
     setStarred: (value) => setMark(value, "starred"),
     setFlagged: (value) => setMark(value, "flagged"),
     saveFlagNote,

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Activity, ArrowDown, ArrowUpRight, CalendarDays, ChevronRight, Code, Columns3, List, PanelTop, Terminal, X } from "lucide-react"
+import { Activity, ArrowDown, ArrowUpRight, CalendarDays, ChartNoAxesCombined, ChevronRight, Code, Columns3, List, PanelTop, Terminal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { parseMarkdownBlocks } from "@/lib/markdown"
 
@@ -17,6 +17,7 @@ const layouts = [
   ["list", "List", List],
   ["columns", "Columns", Columns3],
   ["calendar", "Calendar", CalendarDays],
+  ["usage", "Usage", ChartNoAxesCombined],
 ]
 
 export function useChatLayout() {
@@ -44,7 +45,7 @@ export function useChatLayout() {
 }
 
 export function LayoutSwitch({ layout, chooseLayout }) {
-  return <div className="layout-switch" role="group" aria-label="Chat layout">
+  return <div className="layout-switch" role="group" aria-label="Views">
     {layouts.map(([value, label, Icon]) => <Button key={value} variant="ghost" size="sm"
       aria-pressed={layout === value} onClick={() => chooseLayout(value)}>
       <Icon size={14} aria-hidden /> {label}

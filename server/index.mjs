@@ -5,6 +5,7 @@ import { extname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createFeed } from "./feed.mjs"
 import { api } from "./api.mjs"
+import { createUsageTracker } from "./usage.mjs"
 
 const port = Number(process.env.COSIDE_PORT || 4317)
 const dist = fileURLToPath(new URL("../dist/", import.meta.url))
@@ -23,9 +24,11 @@ if (!existsSync(join(dist, "index.html"))) {
   process.exit(1)
 }
 
-const feed = createFeed()
+const history = { home: process.env.COSIDE_HISTORY_HOME }
+const feed = createFeed(history)
+const usage = createUsageTracker(history)
 const server = createServer((request, response) => {
-  if (api(request, response, feed)) return
+  if (api(request, response, feed, usage)) return
 
   const path = request.url?.split("?")[0]
   const installAsset = installAssets.has(path)
@@ -57,4 +60,5 @@ const server = createServer((request, response) => {
   createReadStream(file).on("error", () => response.destroy()).pipe(response)
 })
 server.on("close", feed.close)
+server.on("close", usage.close)
 server.listen(port, "127.0.0.1", () => console.log(`Coside · http://127.0.0.1:${server.address().port}`))
